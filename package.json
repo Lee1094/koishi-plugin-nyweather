@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-nyweather",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "天气查询插件，基于柠柚API",
   "main": "index.js",
   "license": "MIT",

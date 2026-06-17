@@ -20,27 +20,34 @@ async function queryWeather(ctx, config, city, days) {
   const url = 'https://api.nycnm.cn/api/v2/weather?' + new URLSearchParams(params).toString()
 
   if (config.default_format === 'image') {
-    // 图片模式：获取API返回的图片URL，转成QQ可显示的图片消息
-    const resp = await ctx.http.get(url, { responseType: 'text' })
-    const data = typeof resp === 'string' ? resp : resp.data
-    const body = typeof data === 'string' ? JSON.parse(data) : data
-
-    if (body.success !== false && (body.data || body.url)) {
-      const imgUrl = body.data || body.url || data
-      // API直接返回图片URL
-      if (imgUrl.match(/^https?:\/\/.*\.(png|jpg|jpeg|gif|webp)/i)) {
-        return `<image url="${imgUrl}"/>`
-      }
-      // API返回HTML，可能嵌入了图片
-      const imgMatch = imgUrl.match(/https?:\/\/[^"'\s<>]+\.(png|jpg|jpeg|gif|webp)/i)
-      if (imgMatch) {
-        return `<image url="${imgMatch[0]}"/>`
-      }
+    const resp = await ctx.http.get(url, {
+      responseType: 'arraybuffer',
+      headers: { 'Accept': 'image/*' },
+    })
+    const buf = Buffer.from(resp.data || resp)
+    // 前4字节是PNG头，说明API直接返回了图片
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) {
+      const base64 = buf.toString('base64')
+      return `<image url="base64://${base64}"/>`
     }
-    // 图片获取失败，降级为文本
+    // 否则尝试作为文本/JSON解析，再降级
+    const text = buf.toString('utf-8')
+    try {
+      const body = JSON.parse(text)
+      if (body.data || body.url) {
+        const imgUrl = body.data || body.url
+        if (typeof imgUrl === 'string' && /^https?:/.test(imgUrl)) {
+          return `<image url="${imgUrl}"/>`
+        }
+      }
+    } catch (_) {
+      // JSON解析失败，可能已经是错误文本
+      if (text.includes('error') || text.includes('失败')) return text
+    }
+    // 降级为文本
     params.format = 'text'
-    const fallbackUrl = 'https://api.nycnm.cn/api/v2/weather?' + new URLSearchParams(params).toString()
-    const fbResp = await ctx.http.get(fallbackUrl, { responseType: 'text' })
+    const fbUrl = 'https://api.nycnm.cn/api/v2/weather?' + new URLSearchParams(params).toString()
+    const fbResp = await ctx.http.get(fbUrl, { responseType: 'text' })
     const fbData = typeof fbResp === 'string' ? fbResp : fbResp.data
     return typeof fbData === 'string' ? fbData : String(fbData)
   }
